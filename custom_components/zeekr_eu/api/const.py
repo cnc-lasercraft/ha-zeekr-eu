@@ -69,14 +69,17 @@ DEFAULT_HEADERS = {
     "client-id": "1JwLroFkFFIpgFGdTRrm4_nzkkwDkfHj7RxJQb7J8tc",
     "Content-Type": "application/json; charset=UTF-8",
     "country": COUNTRY_CODE,
-    "device-name": "sdk_gphone64_x86_64",
+    "device-name": "SM-A525F",
     "device-type": "app",
     "language": "en",
     "msgappid": "11002",
     "msgclientid": "1003",
     "registcountry": COUNTRY_CODE,
     "tmp-tenant-code": "3300743799505195008",
-    "user-agent": "Device/GoogleAppName/com.zeekr.globalAppVersion/1.4.1Platform/androidOSVersion/16Ditto/true",
+    # The gateway answers checkUserV2 with code 1001 for the old emulator
+    # fingerprint (com.zeekr.global 1.4.1 UA + sdk_gphone64 device-name) since
+    # ~2026-12-01. Values mirror the real EU app, as in zeekr_ev_api PR #49.
+    "user-agent": "Device/samsungAppName/com.zeekr.overseasAppVersion/3.0.6Platform/androidOSVersion/14Ditto/true",
 }
 
 LOGGED_IN_HEADERS = {
