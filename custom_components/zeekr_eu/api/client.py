@@ -15,7 +15,7 @@ from Crypto.Cipher import PKCS1_v1_5
 from Crypto.PublicKey import RSA
 
 from . import const, network, zeekr_app_sig, zeekr_hmac
-from .exceptions import AuthException, ZeekrException
+from .exceptions import AuthException, NotAuthorizedException, ZeekrException
 
 
 class ZeekrClient:
@@ -731,6 +731,10 @@ class ZeekrClient:
         )
 
         if not journey_log_block.get("success", False):
+            # 079001 = "interface not authorized": what shared (non-owner)
+            # accounts get. Retrying does not help, so let the caller know.
+            if str(journey_log_block.get("code")) == const.CODE_NOT_AUTHORIZED:
+                raise NotAuthorizedException("Journey log not authorized for this account")
             self.logger.debug("Failed to get journey log: %s", journey_log_block)
             return {}
 

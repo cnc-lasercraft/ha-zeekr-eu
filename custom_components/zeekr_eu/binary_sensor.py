@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
-from .coordinator import ZeekrCoordinator
+from .coordinator import ZeekrCoordinator, is_plugged_in
 from .entity import ZeekrEntity
 
 
@@ -91,10 +91,9 @@ async def async_setup_entry(
                 vin,
                 "plugged_in",
                 "Plugged In",
-                lambda d: int(
+                lambda d: is_plugged_in(
                     d.get("additionalVehicleStatus", {})
                     .get("electricVehicleStatus", {})
-                    .get("statusOfChargerConnection")
                 ),
                 BinarySensorDeviceClass.PLUG,
             )

@@ -965,7 +965,7 @@ class ZeekrVehicleCard extends HTMLElement {
                 var csColor = cs === '2' ? '#ff9800' : 'var(--secondary-text-color)';
                 if (!csText) return '';
                 return '<div style="text-align:center;font-size:13px;font-weight:500;color:' + csColor + ';margin-top:2px;line-height:1.6;">'
-                  + '<ha-icon icon="mdi:ev-station" style="--mdc-icon-size:16px;color:' + csColor + ';"></ha-icon> ' + csText
+                  + '<ha-icon icon="mdi:ev-station" style="--mdc-icon-size:16px;color:' + csColor + ';"></ha-icon> ' + esc(csText)
                   + '</div>';
               })()
             + '</div>';
@@ -1040,7 +1040,7 @@ class ZeekrVehicleCard extends HTMLElement {
               if (se) {
                 var sv = stateVal(h, se);
                 if (sv && sv !== 'unavailable' && sv !== 'unknown' && sv !== 'Off' && sv !== 'off') {
-                  items.push('<ha-icon icon="mdi:car-seat-heater" style="--mdc-icon-size:16px;color:#e53935;"></ha-icon> ' + seatNames[sk] + ' ' + sv);
+                  items.push('<ha-icon icon="mdi:car-seat-heater" style="--mdc-icon-size:16px;color:#e53935;"></ha-icon> ' + esc(seatNames[sk]) + ' ' + esc(sv));
                 }
               }
             }
@@ -1048,9 +1048,9 @@ class ZeekrVehicleCard extends HTMLElement {
           var chargingSw = stateVal(h, e.charging_switch);
           if (chargingSw === 'on') items.push('<ha-icon icon="mdi:ev-plug-type2" style="--mdc-icon-size:16px;color:#ff9800;"></ha-icon> Lade-Switch Ein');
           var driverVent = stateVal(h, e.seat_vent_driver);
-          if (driverVent && driverVent !== 'Off' && driverVent !== 'off' && driverVent !== 'unavailable') items.push('<ha-icon icon="mdi:fan" style="--mdc-icon-size:16px;color:#4fc3f7;"></ha-icon> Belüftung Fahrer ' + driverVent);
+          if (driverVent && driverVent !== 'Off' && driverVent !== 'off' && driverVent !== 'unavailable') items.push('<ha-icon icon="mdi:fan" style="--mdc-icon-size:16px;color:#4fc3f7;"></ha-icon> Belüftung Fahrer ' + esc(driverVent));
           var passVent = stateVal(h, e.seat_vent_passenger);
-          if (passVent && passVent !== 'Off' && passVent !== 'off' && passVent !== 'unavailable') items.push('<ha-icon icon="mdi:fan" style="--mdc-icon-size:16px;color:#4fc3f7;"></ha-icon> Belüftung Beifahrer ' + passVent);
+          if (passVent && passVent !== 'Off' && passVent !== 'off' && passVent !== 'unavailable') items.push('<ha-icon icon="mdi:fan" style="--mdc-icon-size:16px;color:#4fc3f7;"></ha-icon> Belüftung Beifahrer ' + esc(passVent));
           if (sentryOn) items.push('<ha-icon icon="mdi:shield-car" style="--mdc-icon-size:16px;color:#66bb6a;"></ha-icon> Überwachung');
           if (!locked) items.push('<ha-icon icon="mdi:lock-open-variant" style="--mdc-icon-size:16px;color:#e53935;"></ha-icon> Entriegelt');
           if (doors.fl || doors.fr || doors.rl || doors.rr) items.push('<ha-icon icon="mdi:car-door" style="--mdc-icon-size:16px;color:#e53935;"></ha-icon> Tür offen');

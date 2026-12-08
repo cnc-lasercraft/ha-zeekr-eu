@@ -46,6 +46,9 @@ class ZeekrConfigState:
     deadline_zeit: dtime = field(default_factory=lambda: dtime(7, 30))
     deadline_soc: float = 80.0
     deadline_aktiv: bool = False
+    # Zeitpunkt, ab dem die Deadline gilt (Schalter an bzw. Zeit geändert).
+    # Die Deadline ist das nächste Auftreten von deadline_zeit danach.
+    deadline_armed_at: Optional[datetime] = None
 
     # Herold-Benachrichtigungs-Schwellwerte
     warnung_akku_soc: float = 20.0           # %: Warnung wenn SoC darunter und nicht am Kabel

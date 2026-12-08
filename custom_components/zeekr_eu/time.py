@@ -10,6 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .coordinator import ZeekrCoordinator
@@ -89,7 +90,10 @@ class ZeekrDeadlineZeitTime(ZeekrEntity, RestoreEntity, TimeEntity):
         return self.coordinator.get_config(self.vin).deadline_zeit
 
     async def async_set_value(self, value: dtime) -> None:
-        self.coordinator.get_config(self.vin).deadline_zeit = value
+        cfg = self.coordinator.get_config(self.vin)
+        if value != cfg.deadline_zeit:
+            cfg.deadline_armed_at = dt_util.now()
+        cfg.deadline_zeit = value
         self.async_write_ha_state()
 
     async def async_added_to_hass(self) -> None:
@@ -98,8 +102,11 @@ class ZeekrDeadlineZeitTime(ZeekrEntity, RestoreEntity, TimeEntity):
         if last and last.state not in (None, "", "unknown", "unavailable"):
             try:
                 parts = last.state.split(":")
-                self.coordinator.get_config(self.vin).deadline_zeit = dtime(
+                cfg = self.coordinator.get_config(self.vin)
+                cfg.deadline_zeit = dtime(
                     int(parts[0]), int(parts[1]) if len(parts) > 1 else 0
                 )
+                if cfg.deadline_armed_at is None or last.last_changed > cfg.deadline_armed_at:
+                    cfg.deadline_armed_at = dt_util.as_local(last.last_changed)
             except (ValueError, IndexError):
                 pass

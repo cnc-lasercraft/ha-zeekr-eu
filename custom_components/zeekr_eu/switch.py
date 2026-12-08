@@ -14,6 +14,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .coordinator import ZeekrCoordinator
@@ -277,7 +278,10 @@ class ZeekrDeadlineAktivSwitch(ZeekrEntity, RestoreEntity, SwitchEntity):
         )
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        self.coordinator.get_config(self.vin).deadline_aktiv = True
+        cfg = self.coordinator.get_config(self.vin)
+        if not cfg.deadline_aktiv:
+            cfg.deadline_armed_at = dt_util.now()
+        cfg.deadline_aktiv = True
         self.async_write_ha_state()
         self._schedule_auto_off()
 
@@ -290,8 +294,11 @@ class ZeekrDeadlineAktivSwitch(ZeekrEntity, RestoreEntity, SwitchEntity):
         await super().async_added_to_hass()
         last = await self.async_get_last_state()
         if last and last.state in ("on", "off"):
-            self.coordinator.get_config(self.vin).deadline_aktiv = last.state == "on"
+            cfg = self.coordinator.get_config(self.vin)
+            cfg.deadline_aktiv = last.state == "on"
             if last.state == "on":
+                if cfg.deadline_armed_at is None or last.last_changed > cfg.deadline_armed_at:
+                    cfg.deadline_armed_at = dt_util.as_local(last.last_changed)
                 # Restart the 24h clock from process start rather than from
                 # the original on-time (we don't persist the exact timestamp).
                 self._schedule_auto_off()

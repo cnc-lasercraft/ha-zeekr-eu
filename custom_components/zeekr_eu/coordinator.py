@@ -17,6 +17,7 @@ import homeassistant.helpers.event as event
 
 
 from .config_state import ZeekrConfigState
+from .api.exceptions import NotAuthorizedException
 from .const import CONF_POLLING_INTERVAL, DEFAULT_POLLING_INTERVAL, DOMAIN
 from .herold import async_notify as herold_notify
 from .request_stats import ZeekrRequestStats
@@ -32,6 +33,19 @@ CHARGER_STATE_CHARGING = {"1", "2", "15"}
 CHARGER_STATE_STOPPED = {"25", "26"}
 # Hysterese: wie weit SoC über die Warn-Schwelle steigen muss, bevor erneut gewarnt wird
 LOW_SOC_HYSTERESIS = 2.0
+# Ladekabel-Status wie in der Zeekr-App: statusOfChargerConnection 1–7 = AC
+# verbunden (8 Init, 9 Verbindungsfehler, 10 unvollständig), dcDcConnectStatus
+# 1–3 = DC verbunden. Nur "1" zu prüfen meldet ein ladendes Auto als abgesteckt.
+CHARGER_CONNECTION_AC = {"1", "2", "3", "4", "5", "6", "7"}
+CHARGER_CONNECTION_DC = {"1", "2", "3"}
+
+
+def is_plugged_in(ev: dict) -> bool:
+    """True if a charging cable is connected (electricVehicleStatus dict)."""
+    return (
+        str(ev.get("statusOfChargerConnection", "")) in CHARGER_CONNECTION_AC
+        or str(ev.get("dcDcConnectStatus", "")) in CHARGER_CONNECTION_DC
+    )
 
 DOOR_FIELDS = {
     "doorOpenStatusDriver": "Fahrertür",
@@ -81,6 +95,9 @@ class ZeekrCoordinator(DataUpdateCoordinator):
         self._journey_log_last_poll: dict[str, datetime] = {}
         self._journey_log_cache: dict[str, dict[str, Any]] = {}
         self._JOURNEY_LOG_INTERVAL = timedelta(minutes=30)
+        # VINs whose account may not read the journey log (shared accounts).
+        # Not polled again until the entry is reloaded.
+        self._journey_log_denied: set[str] = set()
         polling_interval = entry.data.get(CONF_POLLING_INTERVAL, DEFAULT_POLLING_INTERVAL)
         super().__init__(
             hass,
@@ -230,21 +247,35 @@ class ZeekrCoordinator(DataUpdateCoordinator):
     async def _maybe_fetch_journey_log(self, vehicle) -> dict[str, Any] | None:
         """Throttled journey-log fetch. Returns cached value when not due."""
         vin = vehicle.vin
+        if vin in self._journey_log_denied:
+            return None
         now = datetime.now()
         last = self._journey_log_last_poll.get(vin)
         if last is not None and now - last < self._JOURNEY_LOG_INTERVAL:
             return self._journey_log_cache.get(vin)
+        # Failed attempts count towards the throttle too; otherwise a failing
+        # endpoint is retried on every status poll.
+        self._journey_log_last_poll[vin] = now
         try:
             await self.request_stats.async_inc_request()
             log = await self.hass.async_add_executor_job(
                 vehicle.get_journey_log, 30, 1, -1, 30  # page_size, page, last_id, days
             )
+        except NotAuthorizedException:
+            self._journey_log_denied.add(vin)
+            _LOGGER.warning(
+                "Zeekr does not provide the journey log to this account for "
+                "vehicle …%s (typically a shared, non-owner account). The trip "
+                "sensors stay unknown; not asking again until the integration "
+                "is reloaded",
+                vin[-4:],
+            )
+            return None
         except Exception as exc:  # noqa: BLE001
             _LOGGER.debug("Error fetching journey log for %s: %s", vin, exc)
             return self._journey_log_cache.get(vin)
         if not log:
             return self._journey_log_cache.get(vin)
-        self._journey_log_last_poll[vin] = now
         self._journey_log_cache[vin] = log
         return log
 
@@ -261,8 +292,8 @@ class ZeekrCoordinator(DataUpdateCoordinator):
                 "window_notified": set(),
                 "unlocked_since": None,
                 "unlocked_notified": False,
-                "deadline_notplugged_date": None,
-                "deadline_verpasst_date": None,
+                "deadline_notplugged_for": None,
+                "deadline_verpasst_for": None,
                 "tire_warn_active": False,
                 "service_warn_date": None,
             }
@@ -320,7 +351,7 @@ class ZeekrCoordinator(DataUpdateCoordinator):
             soc = float(ev.get("chargeLevel"))
         except (TypeError, ValueError):
             return
-        plugged = str(ev.get("statusOfChargerConnection", "")) == "1"
+        plugged = is_plugged_in(ev)
         threshold = float(cfg.warnung_akku_soc)
         at_home = self._is_at_home(short_vin)
         # Skip the reminder while driving: only fire when the car is at home
@@ -494,30 +525,35 @@ class ZeekrCoordinator(DataUpdateCoordinator):
     ) -> None:
         if not cfg.deadline_aktiv:
             return
-        today = now.date()
+        if cfg.deadline_armed_at is None:
+            cfg.deadline_armed_at = now
 
-        # Combine today's deadline-time with today's date in local tz
-        deadline_dt = now.replace(
+        # Deadline = next occurrence of deadline_zeit after it was armed, not
+        # "today HH:MM" — armed at 10:41 for 06:00 means tomorrow 06:00.
+        armed = dt_util.as_local(cfg.deadline_armed_at)
+        deadline_dt = armed.replace(
             hour=cfg.deadline_zeit.hour,
             minute=cfg.deadline_zeit.minute,
             second=0,
             microsecond=0,
         )
+        if deadline_dt <= armed:
+            deadline_dt += timedelta(days=1)
         try:
             soc = float(ev.get("chargeLevel"))
         except (TypeError, ValueError):
             soc = None
-        plugged = str(ev.get("statusOfChargerConnection", "")) == "1"
+        plugged = is_plugged_in(ev)
 
         # 1) Not plugged in, lead window before deadline
         lead_min = int(cfg.warnung_deadline_vorlauf_min)
         lead_from = deadline_dt - timedelta(minutes=lead_min)
         if (
-            state["deadline_notplugged_date"] != today
+            state["deadline_notplugged_for"] != deadline_dt
             and lead_from <= now < deadline_dt
             and not plugged
         ):
-            state["deadline_notplugged_date"] = today
+            state["deadline_notplugged_for"] = deadline_dt
             await herold_notify(
                 self.hass,
                 topic="zeekr/ladung/nicht_eingesteckt",
@@ -530,12 +566,12 @@ class ZeekrCoordinator(DataUpdateCoordinator):
 
         # 2) Deadline reached, SoC below target
         if (
-            state["deadline_verpasst_date"] != today
+            state["deadline_verpasst_for"] != deadline_dt
             and now >= deadline_dt
             and soc is not None
             and soc < cfg.deadline_soc
         ):
-            state["deadline_verpasst_date"] = today
+            state["deadline_verpasst_for"] = deadline_dt
             await herold_notify(
                 self.hass,
                 topic="zeekr/deadline/verpasst",

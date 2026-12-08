@@ -4,7 +4,7 @@
 NAME = "Zeekr EU Integration"
 DOMAIN = "zeekr_eu"
 DOMAIN_DATA = f"{DOMAIN}_data"
-VERSION = "1.1.2"
+VERSION = "1.1.3"
 
 ISSUE_URL = "https://github.com/cnc-lasercraft/ha-zeekr-eu/issues"
 
